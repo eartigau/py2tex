@@ -151,17 +151,43 @@ def _make_macro_name(designation: str) -> str:
     return "".join(c for c in result if c.isalpha()) or "quantity"
 
 
+def _compact_error_int(rounded_err: float, last_pos: int) -> int:
+    """Return the error as an integer at *last_pos* (the parenthetical digit string)."""
+    return round(rounded_err / (10 ** last_pos))
+
+
 def _build_latex_value(value: float, error_minus: float, error_plus: float, units: str) -> str:
     """Produce the LaTeX math string + unit for a quantity."""
-    fmt_v, fmt_em, fmt_ep = _format_quantity(value, error_minus, error_plus)
     unit_str = f"~{units}" if units else ""
 
-    if fmt_em is None:
-        math_body = fmt_v
-    elif fmt_em == fmt_ep:
-        math_body = rf"{fmt_v}\pm{fmt_em}"
+    if error_minus is None:
+        fmt_v, _, _ = _format_quantity(value)
+        return f"${fmt_v}${unit_str}"
+
+    r_minus, dp_minus, pos_minus = _err_formatting(error_minus)
+    ep = error_plus if error_plus is not None else error_minus
+    r_plus,  dp_plus,  pos_plus  = _err_formatting(ep)
+
+    value_pos = min(pos_minus, pos_plus)
+    value_dp  = max(dp_minus,  dp_plus)
+    r_value   = _round_to_position(value, value_pos)
+    fmt_v     = _fmt(r_value, value_dp)
+
+    # Compact parenthetical notation when error starts at or after 5th decimal
+    if value_dp >= 5:
+        em_int = _compact_error_int(r_minus, pos_minus)
+        ep_int = _compact_error_int(r_plus,  pos_plus)
+        if em_int == ep_int and pos_minus == pos_plus:
+            math_body = rf"{fmt_v}({em_int})"
+        else:
+            math_body = rf"{fmt_v}(+{ep_int}-{em_int})"
     else:
-        math_body = rf"{fmt_v}^{{+{fmt_ep}}}_{{-{fmt_em}}}"
+        fmt_em = _fmt(r_minus, dp_minus)
+        fmt_ep = _fmt(r_plus,  dp_plus)
+        if fmt_em == fmt_ep:
+            math_body = rf"{fmt_v}\pm{fmt_em}"
+        else:
+            math_body = rf"{fmt_v}^{{+{fmt_ep}}}_{{-{fmt_em}}}"
 
     return f"${math_body}${unit_str}"
 
